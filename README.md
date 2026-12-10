@@ -33,15 +33,18 @@ stays in the example for two years after the feature was deleted.
 
 ## Quick start
 
+Use Node.js 20 or newer. Run the CLI from the `v0.2.0` GitHub tag in your
+project directory.
+
 ```bash
-# run once, no install
-npx envparity
+npm exec --yes --package=https://codeload.github.com/muhammaddani/envparity/tar.gz/refs/tags/v0.2.0 -- envparity
+```
 
-# or install it in the project
-npm install --save-dev envparity
+Install the same version as a development dependency and run it in strict mode.
 
-# fail CI when the example file is behind
-npx envparity --strict
+```bash
+npm install --save-dev https://codeload.github.com/muhammaddani/envparity/tar.gz/refs/tags/v0.2.0
+npm exec -- envparity --strict
 ```
 
 `envparity` auto-detects `.env.example`, `.env.sample`, `.env.template`,
