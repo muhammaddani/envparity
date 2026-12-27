@@ -6,44 +6,40 @@
  * instant, safe, and usable on any repository.
  */
 
-const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
-const COMMENT_LINE = /^\s*(?:\/\/|#(?!\{)|<!--|\*|--\s)/;
+import { javascriptBindings, pythonBindings } from "./bindings.js";
+import { blank, stripBlockComments } from "./comments.js";
 
-function stripBlockComments(text) {
-  return text.replace(BLOCK_COMMENT, (match) => "\n".repeat((match.match(/\n/g) || []).length));
-}
+const COMMENT_LINE = /^[ \t]*(?:\/\/|#(?!\{)|<!--|\*|--\s).*$/gm;
+/** `#token = process.env.TOKEN` is a private field in JavaScript, not a comment. */
+const JS_COMMENT_LINE = /^[ \t]*(?:\/\/|#!|<!--|\*).*$/gm;
+const PYTHON_COMMENT_LINE = /^[ \t]*#.*$/gm;
 
 const LANGUAGES = [
   {
     name: "javascript",
     test: (base) => /\.(?:[cm]?[jt]sx?|vue|svelte)$/i.test(base) && !/\.min\.(?:js|mjs)$/i.test(base),
     stripComments: true,
+    commentLine: JS_COMMENT_LINE,
+    bindings: javascriptBindings,
     patterns: [
-      /(?<![\w$.])process\.env\.([A-Z][A-Z0-9_]*)/g,
-      /(?<![\w$.])process\.env\[\s*["'`]([A-Z][A-Z0-9_]*)["'`]\s*\]/g,
-      /(?<![\w$.])import\.meta\.env\.([A-Z][A-Z0-9_]*)/g,
-      /(?<![\w$.])import\.meta\.env\[\s*["'`]([A-Z][A-Z0-9_]*)["'`]\s*\]/g,
       /\bDeno\.env\.get\(\s*["'`]([A-Z][A-Z0-9_]*)["'`]/g,
-      /\bconfigService\.get\(\s*["'`]([A-Z][A-Z0-9_]*)["'`]/g,
-      /(?<![\w$.])(?:env|environment)\.([A-Z][A-Z0-9_]*)/g,
+      /\bconfigService\.get(?:OrThrow)?\s*(?:<[^()]{0,200}>)?\(\s*["'`]([A-Z][A-Z0-9_]*)["'`]/g,
+      /(?<![\w$.])(?:env|environment)\.([A-Z][A-Z0-9_]*)(?![\w$])/g,
     ],
-    dynamic: [
-      /(?<![\w$.])process\.env\s*\[\s*[^\s"'`]/,
-      /(?<![\w$.])import\.meta\.env\s*\[\s*[^\s"'`]/,
-      /\bDeno\.env\.get\(\s*[^\s"'`)]/,
-    ],
+    dynamic: [/\bDeno\.env\.get\((?!\s*(["'`])[^"'`$]*\1\s*[,)])(?!\s*\))/g],
   },
   {
     name: "python",
     test: (base) => /\.pyi?$/i.test(base),
     stripComments: false,
+    commentLine: PYTHON_COMMENT_LINE,
+    bindings: pythonBindings,
     patterns: [
-      /os\.environ\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g,
-      /os\.environ\.get\(\s*["']([A-Z][A-Z0-9_]*)["']/g,
-      /os\.getenv\(\s*["']([A-Z][A-Z0-9_]*)["']/g,
       /(?<![\w.])env\(\s*["']([A-Z][A-Z0-9_]*)["']/g,
+      // Typed readers of django-environ and environs.
+      /(?<![\w.])env\.(?:str|bool|int|float|decimal|json|list|tuple|dict|url|path|bytes|uuid|date|datetime|timedelta|enum|log_level|db|db_url|cache|cache_url|email|email_url|search_url)\(\s*["']([A-Z][A-Z0-9_]*)["']/g,
     ],
-    dynamic: [/os\.environ\[\s*[^\s"']/, /os\.(?:environ\.get|getenv)\(\s*[^\s"')]/],
+    dynamic: [],
   },
   {
     name: "go",
@@ -168,44 +164,73 @@ export function extractFromSource(content, filename) {
 
   // Cheap gate: no env-like token and no shell interpolation means there is
   // nothing this file could contribute. Skipping here keeps large repos fast.
-  if (!/env|configService|\$\{/i.test(content)) {
+  if (!/env|configService|decouple|\$\{/i.test(content)) {
     return { lang: language.name, usages: [], dynamic: [] };
   }
 
-  const text = language.stripComments ? stripBlockComments(content) : content;
-  const lines = text.split(/\r?\n/);
-  const usages = [];
-  const dynamic = [];
-  const seen = new Set();
+  const withoutBlocks = language.stripComments ? stripBlockComments(content) : content;
+  const text = withoutBlocks.replace(language.commentLine ?? COMMENT_LINE, blank);
+  const lineOf = lineFinder(text);
+  const found = [];
+  const dynamicOffsets = [];
 
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    if (COMMENT_LINE.test(line)) continue;
-
-    for (const pattern of language.patterns) {
-      pattern.lastIndex = 0;
-      let match;
-      while ((match = pattern.exec(line)) !== null) {
-        if (match[0] === "") {
-          pattern.lastIndex += 1;
-          continue;
-        }
-        const key = match[1];
-        const marker = `${key}:${index + 1}`;
-        if (seen.has(marker)) continue;
-        seen.add(marker);
-        usages.push({ key, line: index + 1 });
-      }
-    }
-
-    for (const pattern of language.dynamic) {
-      pattern.lastIndex = 0;
-      if (pattern.test(line)) {
-        dynamic.push({ line: index + 1, text: line.trim().slice(0, 160) });
-        break;
-      }
+  // Patterns run over the whole text, so calls wrapped over several lines match.
+  const bindings = language.bindings?.(text);
+  for (const pattern of [...language.patterns, ...(bindings?.patterns ?? [])]) {
+    for (const match of text.matchAll(withIndices(pattern))) {
+      found.push({ key: match[1], index: match.indices[1][0] });
     }
   }
+  for (const pattern of [...language.dynamic, ...(bindings?.dynamic ?? [])]) {
+    for (const match of text.matchAll(pattern.global ? pattern : new RegExp(pattern, "g"))) {
+      dynamicOffsets.push(match.index);
+    }
+  }
+  if (bindings) {
+    found.push(...bindings.keys);
+    dynamicOffsets.push(...bindings.dynamicAt);
+  }
+
+  const usages = [];
+  const seen = new Set();
+  for (const { key, index } of found.sort((a, b) => a.index - b.index)) {
+    const line = lineOf(index);
+    const marker = `${key}:${line}`;
+    if (seen.has(marker)) continue;
+    seen.add(marker);
+    usages.push({ key, line });
+  }
+
+  const dynamicLines = [...new Set(dynamicOffsets.map(lineOf))].sort((a, b) => a - b);
+  const lines = dynamicLines.length > 0 ? text.split("\n") : [];
+  const dynamic = dynamicLines.map((line) => ({ line, text: lines[line - 1].trim().slice(0, 160) }));
 
   return { lang: language.name, usages, dynamic };
+}
+
+/** Return a function that turns an offset into a 1-based line number. */
+function lineFinder(text) {
+  let starts = null;
+  return (offset) => {
+    if (!starts) {
+      starts = [0];
+      for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+    }
+    let low = 0;
+    let high = starts.length;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (starts[middle] <= offset) low = middle;
+      else high = middle;
+    }
+    return low + 1;
+  };
+}
+
+const indexed = new WeakMap();
+/** The same pattern with match indices, which give the exact line of the key. */
+function withIndices(pattern) {
+  if (pattern.hasIndices) return pattern;
+  if (!indexed.has(pattern)) indexed.set(pattern, new RegExp(pattern.source, `${pattern.flags}d`));
+  return indexed.get(pattern);
 }

@@ -33,17 +33,17 @@ stays in the example for two years after the feature was deleted.
 
 ## Quick start
 
-Use Node.js 20 or newer. Run the CLI from the `v0.2.0` GitHub tag in your
+Use Node.js 20 or newer. Run the CLI from the `v0.3.0` GitHub tag in your
 project directory.
 
 ```bash
-npm exec --yes --package=https://codeload.github.com/muhammaddani/envparity/tar.gz/refs/tags/v0.2.0 -- envparity
+npm exec --yes --package=https://codeload.github.com/muhammaddani/envparity/tar.gz/refs/tags/v0.3.0 -- envparity
 ```
 
 Install the same version as a development dependency and run it in strict mode.
 
 ```bash
-npm install --save-dev https://codeload.github.com/muhammaddani/envparity/tar.gz/refs/tags/v0.2.0
+npm install --save-dev https://codeload.github.com/muhammaddani/envparity/tar.gz/refs/tags/v0.3.0
 npm exec -- envparity --strict
 ```
 
@@ -180,8 +180,8 @@ Inputs: `path`, `example`, `strict` (default `true`), `fix`, `args`.
 
 | Language | Patterns understood |
 | --- | --- |
-| JavaScript / TypeScript / JSX / TSX / Vue / Svelte | `process.env.FOO`, `process.env["FOO"]`, `import.meta.env.FOO`, `Deno.env.get("FOO")`, `configService.get("FOO")`, `env.FOO` / `environment.FOO` aliases |
-| Python | `os.environ["FOO"]`, `os.environ.get("FOO")`, `os.getenv("FOO")`, django-environ `env("FOO")` |
+| JavaScript / TypeScript / JSX / TSX / Vue / Svelte | `process.env.FOO`, `process.env["FOO"]`, `const { FOO, BAR: b } = process.env`, `"FOO" in process.env`, the same on `import.meta.env` and `Bun.env`, `Deno.env.get("FOO")`, `import { env } from "node:process"`, `import { FOO } from "$env/static/private"`, `configService.get("FOO")` / `getOrThrow("FOO")`, `env.FOO` / `environment.FOO` aliases |
+| Python | `os.environ["FOO"]`, `os.environ.get("FOO")`, `os.getenv("FOO")`, `"FOO" in os.environ`, `from os import environ, getenv` (also renamed with `as`), django-environ / environs `env("FOO")` and `env.bool("FOO")`, python-decouple `config("FOO")` |
 | Go | `os.Getenv("FOO")`, `os.LookupEnv("FOO")` |
 | Rust | `env::var("FOO")`, `env::var_os("FOO")`, `option_env!("FOO")` |
 | Ruby | `ENV["FOO"]`, `ENV.fetch("FOO")`, including `.erb` templates |
@@ -192,6 +192,11 @@ Inputs: `path`, `example`, `strict` (default `true`), `fix`, `args`.
 | Elixir | `System.get_env("FOO")` |
 | Dart | `String.fromEnvironment("FOO")`, `Platform.environment["FOO"]` |
 | Shell / Dockerfile / Compose | `${FOO}`, `${FOO:-default}`, `${FOO:?message}` |
+
+In JavaScript and Python, a name given to the whole environment in the same file
+is followed too: `const settings = process.env; settings.FOO`, or
+`settings = os.environ; settings["FOO"]`. Calls wrapped over several lines are
+read in every language.
 
 Generated folders (`node_modules`, `dist`, `build`, `coverage`, `.next`,
 `target`, `vendor`, virtualenvs, …) are skipped automatically.
@@ -263,7 +268,8 @@ makes a network request. That makes it fast enough for a pre-commit hook (1.3 s
 for 2,470 files, 4.1 s for 8,291 on Windows) and safe enough to run on untrusted
 repositories.
 
-The trade-off: it does not resolve aliases across modules, re-exports, or
+The trade-off: it follows a renamed `process.env` or `os.environ` only within one
+file. It does not resolve aliases across modules, re-exports, or
 configuration indirection. When it cannot see the key, it says so in the
 **dynamic** section instead of guessing.
 
@@ -273,12 +279,14 @@ Known limits:
   the key appears as a string literal, and missed when it does not.
 - Reads inside block comments are ignored for C-style languages; string
   literals that contain `process.env.X` can still produce a false positive.
+- Keys that only appear in a schema (`z.object({ FOO: z.string() })` parsed from
+  `process.env`) or in a settings class (pydantic) are not seen.
 - Only `UPPER_SNAKE_CASE` keys are collected.
 
 ## Development
 
 ```bash
-npm test          # 59 tests, node:test, zero dependencies
+npm test          # 89 tests, node:test, zero dependencies
 npm run demo      # run against examples/sample-app
 npm run self-check
 ```

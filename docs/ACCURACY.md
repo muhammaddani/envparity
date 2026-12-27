@@ -17,6 +17,9 @@ How envparity was measured, what the audit found, and what is still out of reach
   key that appears nowhere outside the env files is treated as stale
   documentation.
 
+- The numbers below were measured with v0.2.0. They have not been measured again
+  since the patterns in "What the audit missed" were added.
+
 ## Corpus
 
 | Repository | Stack | Files read | Vars used | Missing | Unused | Indirect | Dynamic |
@@ -58,6 +61,37 @@ The seven that remain look like real documentation drift:
 - `formbricks/formbricks`: `LINGO_API_KEY`, consumed only by an external i18n
   CLI, not by the application.
 
+## What the audit missed
+
+The audit checks findings that were reported. It cannot show a read that the
+scanner never saw, so it says little about recall. Common forms were missed in
+v0.2.0 and are recognised since:
+
+- `const { DB_URL, API_KEY: key } = process.env`, also over several lines
+- `from os import environ, getenv` in Python, also renamed with `as`
+- `const settings = process.env` and `settings = os.environ`, followed in the
+  same file
+- `"KEY" in process.env` and `"KEY" in os.environ`
+- calls wrapped over several lines, as Prettier and Black write them
+- `configService.get<string>("KEY")` and `getOrThrow("KEY")`
+- private fields (`#token = process.env.TOKEN`), which were taken for comments
+- everything after a string such as `"/api/*"`, which was taken for the start of
+  a comment
+
+The old and new extractor were compared on code that was at hand: the installed
+npm packages of one Next.js project and one Python installation. This is library
+code, not a set of applications, so read it as a check for regressions and not
+as a recall figure.
+
+| Code | Files read | Reads before | Reads now | Reads lost |
+| --- | ---: | ---: | ---: | ---: |
+| JavaScript packages | 18,392 | 2,943 | 3,348 | 2 |
+| Python standard library and packages | 31,990 | 998 | 1,183 | 0 |
+
+Both lost reads were wrong: `env.ConEmuTask` had been reported as `C`. A sample
+of the new reads was checked by hand. The wrong ones were in minified bundles,
+where short names are reused.
+
 ## Where findings come from
 
 Across the corpus, 1,178 missing variables produced 5,113 usage locations:
@@ -97,6 +131,12 @@ pattern runs.
 
 - Reads through a wrapper whose name is not `env` / `environment` are reported
   as `indirect` (if the key appears as a string literal) or missed.
+- `process.env` and `os.environ` under another name are followed only within one
+  file, and without regard to scope. One-letter names are not followed in
+  JavaScript. Minified bundles can still produce a false positive.
+- Keys that only appear in a schema (zod, t3-env) or a settings class (pydantic)
+  are not seen.
+- `os.environ.setdefault("KEY", ...)` is treated as a write and not reported.
 - Keys built at runtime (`process.env[prefix + name]`) are listed as `dynamic`
   and never guessed.
 - String literals that merely look like env keys can make a stale entry look

@@ -21,6 +21,8 @@ bin/envparity.js     CLI entry point
 src/cli.js          argument parsing, file resolution, exit codes
 src/scan.js         directory walking and file filtering
 src/extract.js      per-language patterns
+src/bindings.js     JavaScript and Python names that depend on the file
+src/comments.js     comment removal
 src/dotenv.js       .env parsing and appending
 src/analyze.js      comparison logic
 src/report.js       human and JSON output
@@ -55,7 +57,7 @@ Releases are produced by `.github/workflows/release.yml` when a `v*` tag is
 pushed. Bump `version` in `package.json`, then:
 
 ```bash
-git tag v0.2.0
+git tag v0.3.0
 git push origin main --tags
 ```
 

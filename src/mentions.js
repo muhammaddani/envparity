@@ -8,6 +8,8 @@
  * useful warning and noise.
  */
 
+import { stripBlockComments } from "./comments.js";
+
 const MENTION_EXTENSIONS = new Set([
   ".json",
   ".jsonc",
@@ -58,7 +60,6 @@ export function isMentionFile(basename) {
 
 const TOKEN = /(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{2,}(?![A-Za-z0-9_])/g;
 const QUOTED = /["'`]([A-Z][A-Z0-9_]{2,})["'`]/g;
-const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
 const COMMENT_LINE = /^\s*(?:\/\/|#(?!\{)|\*|<!--|--\s)/;
 
 /**
@@ -93,7 +94,7 @@ export function findMentions(content, wanted) {
 export function findQuotedMentions(content, wanted) {
   if (wanted.size === 0) return [];
   const found = new Set();
-  const text = content.replace(BLOCK_COMMENT, (match) => "\n".repeat((match.match(/\n/g) || []).length));
+  const text = stripBlockComments(content);
   for (const line of text.split(/\r?\n/)) {
     if (COMMENT_LINE.test(line)) continue;
     QUOTED.lastIndex = 0;
