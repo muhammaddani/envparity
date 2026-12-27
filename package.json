@@ -1,6 +1,6 @@
 {
   "name": "envparity",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Keep your code and .env.example in parity: find environment variables used in code but missing from the example file, and the ones documented but never used.",
   "license": "MIT",
   "author": "Muhammad Dani Noar <muhammaddani308@gmail.com>",
